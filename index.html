@@ -50,6 +50,9 @@
       <h2>الصورة</h2>
       <div class="shot" id="shot"></div>
       <div class="cap" id="status">بنوصل…</div>
+      <h2>الصوت</h2>
+      <button id="snd">شغّل الصوت</button>
+      <div class="cap" id="sndcap">الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.</div>
       <h2>تنبيه</h2>
       <button id="ring">نبّه أحمد</button>
       <div class="cap">الإشارة بتوصل الجوال فيرن بصوت عالي ويهتز. مش بنقدر نتأكد إنه سمعها، فلو مهم كلمه كمان.</div>
@@ -67,11 +70,13 @@
   var enc = new TextEncoder();
   var dec = new TextDecoder();
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
+  var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var elPass = document.getElementById('pass'), elAsk = document.getElementById('ask'),
       elLive = document.getElementById('live'), elErr = document.getElementById('err'),
       elShot = document.getElementById('shot'), elStatus = document.getElementById('status'),
       elStart = document.getElementById('start'), elRing = document.getElementById('ring'),
-      elStop = document.getElementById('stop');
+      elStop = document.getElementById('stop'), elSnd = document.getElementById('snd'),
+      elSndCap = document.getElementById('sndcap');
 
   function cat(parts) {
     var n = 0, i;
@@ -138,6 +143,27 @@
     });
   }
 
+  function onAudio(payload) {
+    if (!sndOn || !actx || !key) return;
+    crypto.subtle.decrypt({ name: 'AES-GCM', iv: payload.slice(0, 12) }, key, payload.slice(12)).then(function (plain) {
+      var i16 = new Int16Array(plain);
+      var n = i16.length;
+      if (!n) return;
+      var buf = actx.createBuffer(1, n, 8000);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) ch[i] = i16[i] / 32768;
+      var src = actx.createBufferSource();
+      src.buffer = buf;
+      src.connect(actx.destination);
+      var now = actx.currentTime;
+      if (playAt < now + 0.12) playAt = now + 0.12;
+      src.start(playAt);
+      playAt += n / 8000;
+      audioN++;
+      elSndCap.textContent = 'بتسمع صوت الغرفة (' + audioN + ').';
+    }).catch(function () { });
+  }
+
   function connect(pass) {
     return Promise.all([deriveKey(pass), topicRoot(pass)]).then(function (res) {
       key = res[0];
@@ -171,16 +197,17 @@
             var type = header >> 4;
             if (type === 2) {
               sock.send(packet(0x82, cat([new Uint8Array([0, 1]), mstr(root + '/f'), new Uint8Array([0]),
-                mstr(root + '/s'), new Uint8Array([0])])));
-              publish(root + '/w', '1');
+                mstr(root + '/s'), new Uint8Array([0]), mstr(root + '/a'), new Uint8Array([0])])));
+              publish(root + '/w', sndOn ? '2' : '1');
               if (hb) clearInterval(hb);
-              hb = setInterval(function () { publish(root + '/w', '1'); }, 5000);
+              hb = setInterval(function () { publish(root + '/w', sndOn ? '2' : '1'); }, 5000);
               if (!done) { done = true; resolve(); }
             } else if (type === 3 && body.length > 2) {
               var tl = (body[0] << 8) | body[1];
               var topic = dec.decode(body.slice(2, 2 + tl));
               var payload = body.slice(2 + tl);
               if (topic === root + '/f') onFrame(payload);
+              else if (topic === root + '/a') onAudio(payload);
               else if (topic === root + '/s') {
                 var v = dec.decode(payload);
                 if (v === 'off') status('الجوال مقفول دلوقتي. اطلب من أحمد يفتح تطبيق عين البيت ويضغط شغّل.');
@@ -222,12 +249,30 @@
     if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = ''; }
     elShot.innerHTML = '';
     lastFrame = 0;
+    sndOn = false; playAt = 0; audioN = 0;
+    if (actx) { try { actx.close(); } catch (e) {} actx = null; }
+    elSnd.textContent = 'شغّل الصوت';
+    elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
     elLive.classList.add('hidden');
     elAsk.classList.remove('hidden');
     elStart.disabled = false;
     elStart.textContent = 'شوف';
     elErr.classList.add('hidden');
   }
+
+  elSnd.addEventListener('click', function () {
+    if (!actx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC();
+    }
+    if (actx.state === 'suspended') actx.resume();
+    sndOn = !sndOn;
+    playAt = 0;
+    audioN = 0;
+    elSnd.textContent = sndOn ? 'اقفل الصوت' : 'شغّل الصوت';
+    elSndCap.textContent = sndOn ? 'بنستنى صوت من جوال أحمد…' : 'الصوت مقفول.';
+    if (sndOn && ws) publish(root + '/w', '2');
+  });
 
   elStart.addEventListener('click', start);
   elPass.addEventListener('keydown', function (e) { if (e.key === 'Enter') start(); });
