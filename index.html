@@ -30,6 +30,8 @@
   .warn { background:#fdf6e7; border:1px solid #f0e2c4; color:#6b4f13; border-radius:12px;
     padding: 12px 14px; font-size: 14px; line-height:1.6; margin-top: 14px; }
   .hidden { display:none !important; }
+  button.tiny { font-size:13px; font-weight:500; color:var(--ink2); background:transparent; border:0;
+    padding:10px 0 0; margin-top:2px; text-decoration:underline; }
   @media (min-width: 760px) { .wrap { max-width: 820px; } .card { border-radius: 20px; } .shot { border-radius: 0 0 14px 14px; } }
 </style>
 </head>
@@ -58,6 +60,7 @@
       <button id="ring">نبّه أحمد</button>
       <div class="cap">الإشارة بتوصل الجوال فيرن بصوت عالي ويهتز. مش بنقدر نتأكد إنه سمعها، فلو مهم كلمه كمان.</div>
       <button id="stop" class="ghost">اقفل المشاهدة</button>
+      <button id="forget" class="ghost tiny">امسح كلمة السر من الجهاز ده</button>
     </div>
 
     <div class="note">الصورة بتوصل مشفرة، ومحدش بيشوفها غير اللي معاه كلمة السر. الكاميرا بتقفل لوحدها لو مفيش حد بيتفرج.</div>
@@ -72,6 +75,10 @@
   var dec = new TextDecoder();
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
+  var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
+  function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
+  function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
+  function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
   var elPass = document.getElementById('pass'), elAsk = document.getElementById('ask'),
       elLive = document.getElementById('live'), elErr = document.getElementById('err'),
       elShot = document.getElementById('shot'), elStatus = document.getElementById('status'),
@@ -139,6 +146,7 @@
       img.src = url;
       lastFrame = Date.now();
       status(age());
+      if (!passSaved && curPass) { passSaved = true; savePass(curPass); }
     }).catch(function () {
       showErr('الصورة وصلت بس مش قادر أفتحها. اتأكد من كلمة السر.');
     });
@@ -225,10 +233,11 @@
     });
   }
 
-  function start() {
+  function start(auto) {
     var pass = elPass.value.trim();
     hideErr();
     if (pass.length < 6) { showErr('كلمة السر 6 حروف على الأقل.'); return; }
+    curPass = pass;
     elStart.disabled = true;
     elStart.textContent = 'بنوصل…';
     connect(pass).then(function () {
@@ -236,6 +245,7 @@
       elLive.classList.remove('hidden');
       status('متصل. ' + age());
       tick = setInterval(function () { if (lastFrame) status(age()); }, 1000);
+      if (auto) setTimeout(function () { if (!lastFrame) clearPass(); }, 30000);
     }).catch(function () {
       elStart.disabled = false;
       elStart.textContent = 'شوف';
@@ -261,6 +271,16 @@
     elErr.classList.add('hidden');
   }
 
+  document.getElementById('forget').addEventListener('click', function () {
+    if (!confirm('تمسح كلمة السر من الجهاز ده؟ هتحتاج تكتبها تاني بعد كده.')) return;
+    clearPass();
+    passSaved = false;
+    stop();
+    elPass.value = '';
+    curPass = '';
+    showErr('مسحنا كلمة السر من الجهاز ده. اكتبها تاني لما تحتاجها.');
+  });
+
   elSnd.addEventListener('click', function () {
     if (!actx) {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -283,6 +303,9 @@
     elRing.textContent = 'اتبعتت الإشارة';
     setTimeout(function () { elRing.textContent = 'نبّه أحمد'; }, 4000);
   });
+
+  var savedPass = loadPass();
+  if (savedPass) { elPass.value = savedPass; start(true); }
 })();
 </script>
 </body>
