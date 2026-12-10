@@ -81,7 +81,7 @@
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
-  var torchOn = false, torchKnown = false, appOn = false, torchTimer = null, torchOld = false;
+  var torchOn = false, torchKnown = false, appOn = false, torchTimer = null, torchOld = false, appSleep = false;
   function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
   function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
   function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -188,6 +188,12 @@
       return;
     }
     elTorch.classList.remove('hidden');
+    if (appSleep) {
+      elTorch.disabled = true;
+      elTorch.textContent = torchOn ? 'اقفل النور' : 'نوّر الغرفة';
+      elTorchCap.textContent = 'الكاميرا نايمة دلوقتي. زر النور بيرجع مع الصورة.';
+      return;
+    }
     if (!torchKnown) {
       elTorch.disabled = true;
       elTorch.textContent = 'نوّر الغرفة';
@@ -214,7 +220,14 @@
   }
 
   function onAppState(v) {
-    appOn = (v === 'on');
+    appSleep = (v === 'sleep');
+    appOn = (v === 'on' || appSleep);
+    if (appSleep) {
+      if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
+      torchOld = false;
+      renderTorch();
+      return;
+    }
     if (appOn && !torchKnown) {
       if (torchTimer) clearTimeout(torchTimer);
       torchTimer = setTimeout(function () {
@@ -275,6 +288,8 @@
                 var v = dec.decode(payload);
                 onAppState(v);
                 if (v === 'off') status('الجوال مقفول دلوقتي. اطلب من أحمد يفتح تطبيق عين البيت ويضغط شغّل.');
+                else if (v === 'sleep') status('الكاميرا نايمة من غير مشاهدة. بنصحّيها دلوقتي، هستنى الصورة…');
+                else if (v === 'on') status('متصل. ' + age());
               }
             }
           }
@@ -319,7 +334,7 @@
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     elSnd.textContent = 'شغّل الصوت';
     elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
-    torchOn = false; torchKnown = false; appOn = false; torchOld = false;
+    torchOn = false; torchKnown = false; appOn = false; torchOld = false; appSleep = false;
     if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
     elTorch.disabled = true;
     elTorch.textContent = 'نوّر الغرفة';
