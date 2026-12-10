@@ -56,6 +56,11 @@
       <h2>الصوت</h2>
       <button id="snd">شغّل الصوت</button>
       <div class="cap" id="sndcap">الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.</div>
+      <div id="torchbox" class="hidden">
+        <h2>النور</h2>
+        <button id="torch">نوّر الغرفة</button>
+        <div class="cap" id="torchcap">لو الغرفة ضلمة، اضغط هنا وفلاش جوال أحمد هيولّع. بيقفل لوحده بعد دقيقة، وبينطفي أول ما حد يقفل اللينك.</div>
+      </div>
       <h2>تنبيه</h2>
       <button id="ring">نبّه أحمد</button>
       <div class="cap">الإشارة بتوصل الجوال فيرن بصوت عالي ويهتز. مش بنقدر نتأكد إنه سمعها، فلو مهم كلمه كمان.</div>
@@ -76,6 +81,7 @@
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
+  var torchOn = false;
   function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
   function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
   function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -84,7 +90,9 @@
       elShot = document.getElementById('shot'), elStatus = document.getElementById('status'),
       elStart = document.getElementById('start'), elRing = document.getElementById('ring'),
       elStop = document.getElementById('stop'), elSnd = document.getElementById('snd'),
-      elSndCap = document.getElementById('sndcap');
+      elSndCap = document.getElementById('sndcap'),
+      elTorch = document.getElementById('torch'), elTorchCap = document.getElementById('torchcap'),
+      elTorchBox = document.getElementById('torchbox');
 
   function cat(parts) {
     var n = 0, i;
@@ -173,6 +181,18 @@
     }).catch(function () { });
   }
 
+  function onTorch(payload) {
+    var v = dec.decode(payload);
+    if (v === 'x') { elTorchBox.classList.add('hidden'); torchOn = false; return; }
+    elTorchBox.classList.remove('hidden');
+    torchOn = (v === '1');
+    elTorch.disabled = false;
+    elTorch.textContent = torchOn ? 'اقفل النور' : 'نوّر الغرفة';
+    elTorchCap.textContent = torchOn
+      ? 'النور شغال. بيقفل لوحده بعد دقيقة، وأول ما حد يقفل اللينك.'
+      : 'لو الغرفة ضلمة، اضغط هنا وفلاش جوال أحمد هيولّع.';
+  }
+
   function connect(pass) {
     return Promise.all([deriveKey(pass), topicRoot(pass)]).then(function (res) {
       key = res[0];
@@ -206,7 +226,8 @@
             var type = header >> 4;
             if (type === 2) {
               sock.send(packet(0x82, cat([new Uint8Array([0, 1]), mstr(root + '/f'), new Uint8Array([0]),
-                mstr(root + '/s'), new Uint8Array([0]), mstr(root + '/a'), new Uint8Array([0])])));
+                mstr(root + '/s'), new Uint8Array([0]), mstr(root + '/a'), new Uint8Array([0]),
+                mstr(root + '/t'), new Uint8Array([0])])));
               publish(root + '/w', sndOn ? '2' : '1');
               if (hb) clearInterval(hb);
               hb = setInterval(function () { publish(root + '/w', sndOn ? '2' : '1'); }, 5000);
@@ -217,6 +238,7 @@
               var payload = body.slice(2 + tl);
               if (topic === root + '/f') onFrame(payload);
               else if (topic === root + '/a') onAudio(payload);
+              else if (topic === root + '/t') onTorch(payload);
               else if (topic === root + '/s') {
                 var v = dec.decode(payload);
                 if (v === 'off') status('الجوال مقفول دلوقتي. اطلب من أحمد يفتح تطبيق عين البيت ويضغط شغّل.');
@@ -264,6 +286,9 @@
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     elSnd.textContent = 'شغّل الصوت';
     elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
+    torchOn = false;
+    elTorch.disabled = false;
+    elTorch.textContent = 'نوّر الغرفة';
     elLive.classList.add('hidden');
     elAsk.classList.remove('hidden');
     elStart.disabled = false;
@@ -279,6 +304,18 @@
     elPass.value = '';
     curPass = '';
     showErr('مسحنا كلمة السر من الجهاز ده. اكتبها تاني لما تحتاجها.');
+  });
+
+  elTorch.addEventListener('click', function () {
+    if (!ws || ws.readyState !== 1) return;
+    var was = torchOn;
+    elTorch.disabled = true;
+    elTorch.textContent = was ? 'بنطفي…' : 'بنولّع…';
+    publish(root + '/t', was ? 'off' : 'on');
+    setTimeout(function () {
+      elTorch.disabled = false;
+      elTorch.textContent = torchOn ? 'اقفل النور' : 'نوّر الغرفة';
+    }, 6000);
   });
 
   elSnd.addEventListener('click', function () {
