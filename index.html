@@ -81,7 +81,7 @@
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
-  var torchOn = false, torchKnown = false, appOn = false, torchTimer = null;
+  var torchOn = false, torchKnown = false, appOn = false, torchTimer = null, torchOld = false;
   function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
   function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
   function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -191,9 +191,9 @@
     if (!torchKnown) {
       elTorch.disabled = true;
       elTorch.textContent = 'نوّر الغرفة';
-      elTorchCap.textContent = appOn
-        ? 'بنستنى الجوال يبعت حالته…'
-        : 'الجوال مش متصل دلوقتي، فالنور مش متاح.';
+      elTorchCap.textContent = !appOn
+        ? 'الجوال مش متصل دلوقتي، فالنور مش متاح.'
+        : (torchOld ? 'التطبيق اللي على الجوال قديم. حدّثه لآخر نسخة عشان زر النور يشتغل.' : 'بنستنى الجوال يبعت حالته…');
       return;
     }
     elTorch.disabled = false;
@@ -207,6 +207,7 @@
     var v = dec.decode(payload);
     if (v === 'x') { torchKnown = 'x'; torchOn = false; if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; } renderTorch(); return; }
     torchKnown = true;
+    torchOld = false;
     torchOn = (v === '1');
     if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
     renderTorch();
@@ -218,9 +219,7 @@
       if (torchTimer) clearTimeout(torchTimer);
       torchTimer = setTimeout(function () {
         torchTimer = null;
-        if (!torchKnown) {
-          elTorchCap.textContent = 'التطبيق اللي على الجوال قديم. حدّثه لآخر نسخة عشان زر النور يشتغل.';
-        }
+        if (!torchKnown) { torchOld = true; renderTorch(); }
       }, 10000);
     }
     renderTorch();
@@ -320,7 +319,7 @@
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     elSnd.textContent = 'شغّل الصوت';
     elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
-    torchOn = false; torchKnown = false; appOn = false;
+    torchOn = false; torchKnown = false; appOn = false; torchOld = false;
     if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
     elTorch.disabled = true;
     elTorch.textContent = 'نوّر الغرفة';
