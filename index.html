@@ -56,7 +56,7 @@
       <h2>الصوت</h2>
       <button id="snd">شغّل الصوت</button>
       <div class="cap" id="sndcap">الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.</div>
-      <div id="torchbox" class="hidden">
+      <div id="torchbox">
         <h2>النور</h2>
         <button id="torch">نوّر الغرفة</button>
         <div class="cap" id="torchcap">لو الغرفة ضلمة، اضغط هنا وفلاش جوال أحمد هيولّع. بيقفل لوحده بعد دقيقة، وبينطفي أول ما حد يقفل اللينك.</div>
@@ -81,7 +81,7 @@
   var ws = null, key = null, root = '', hb = null, lastFrame = 0, tick = null, objUrl = '';
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
-  var torchOn = false;
+  var torchOn = false, torchKnown = false, appOn = false, torchTimer = null;
   function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
   function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
   function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -181,16 +181,49 @@
     }).catch(function () { });
   }
 
-  function onTorch(payload) {
-    var v = dec.decode(payload);
-    if (v === 'x') { elTorchBox.classList.add('hidden'); torchOn = false; return; }
-    elTorchBox.classList.remove('hidden');
-    torchOn = (v === '1');
+  function renderTorch() {
+    if (torchKnown === 'x') {
+      elTorch.classList.add('hidden');
+      elTorchCap.textContent = 'الجوال اللي شغال دلوقتي مش بيدعم تشغيل الفلاش وهو بيبث.';
+      return;
+    }
+    elTorch.classList.remove('hidden');
+    if (!torchKnown) {
+      elTorch.disabled = true;
+      elTorch.textContent = 'نوّر الغرفة';
+      elTorchCap.textContent = appOn
+        ? 'بنستنى الجوال يبعت حالته…'
+        : 'الجوال مش متصل دلوقتي، فالنور مش متاح.';
+      return;
+    }
     elTorch.disabled = false;
     elTorch.textContent = torchOn ? 'اقفل النور' : 'نوّر الغرفة';
     elTorchCap.textContent = torchOn
       ? 'النور شغال. بيقفل لوحده بعد دقيقة، وأول ما حد يقفل اللينك.'
       : 'لو الغرفة ضلمة، اضغط هنا وفلاش جوال أحمد هيولّع.';
+  }
+
+  function onTorch(payload) {
+    var v = dec.decode(payload);
+    if (v === 'x') { torchKnown = 'x'; torchOn = false; if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; } renderTorch(); return; }
+    torchKnown = true;
+    torchOn = (v === '1');
+    if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
+    renderTorch();
+  }
+
+  function onAppState(v) {
+    appOn = (v === 'on');
+    if (appOn && !torchKnown) {
+      if (torchTimer) clearTimeout(torchTimer);
+      torchTimer = setTimeout(function () {
+        torchTimer = null;
+        if (!torchKnown) {
+          elTorchCap.textContent = 'التطبيق اللي على الجوال قديم. حدّثه لآخر نسخة عشان زر النور يشتغل.';
+        }
+      }, 5000);
+    }
+    renderTorch();
   }
 
   function connect(pass) {
@@ -241,6 +274,7 @@
               else if (topic === root + '/t') onTorch(payload);
               else if (topic === root + '/s') {
                 var v = dec.decode(payload);
+                onAppState(v);
                 if (v === 'off') status('الجوال مقفول دلوقتي. اطلب من أحمد يفتح تطبيق عين البيت ويضغط شغّل.');
               }
             }
@@ -286,9 +320,12 @@
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     elSnd.textContent = 'شغّل الصوت';
     elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
-    torchOn = false;
-    elTorch.disabled = false;
+    torchOn = false; torchKnown = false; appOn = false;
+    if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
+    elTorch.disabled = true;
     elTorch.textContent = 'نوّر الغرفة';
+    elTorchCap.textContent = 'الجوال مش متصل دلوقتي، فالنور مش متاح.';
+    renderTorch();
     elLive.classList.add('hidden');
     elAsk.classList.remove('hidden');
     elStart.disabled = false;
@@ -341,6 +378,7 @@
     setTimeout(function () { elRing.textContent = 'نبّه أحمد'; }, 4000);
   });
 
+  renderTorch();
   var savedPass = loadPass();
   if (savedPass) { elPass.value = savedPass; start(true); }
 })();
