@@ -82,6 +82,7 @@
   var actx = null, sndOn = false, playAt = 0, audioN = 0;
   var SKEY = 'ainbait.pass.v1', curPass = '', passSaved = false;
   var torchOn = false, torchKnown = false, appOn = false, torchTimer = null, torchOld = false, appSleep = false;
+  var ASLEEP_MS = 150000, appOnAt = 0;
   function savePass(p) { try { localStorage.setItem(SKEY, p); } catch (e) {} }
   function loadPass() { try { return localStorage.getItem(SKEY) || ''; } catch (e) { return ''; } }
   function clearPass() { try { localStorage.removeItem(SKEY); } catch (e) {} }
@@ -141,6 +142,18 @@
     if (!lastFrame) return 'مستنيين أول صورة…';
     var s = Math.round((Date.now() - lastFrame) / 1000);
     return 'آخر صورة قبل ' + s + ' ثانية' + (s > 12 ? ' (الجوال ممكن يكون فصل)' : '') + '.';
+  }
+
+  function seenAt() { return lastFrame || appOnAt; }
+
+  function asleepNow() {
+    var t = seenAt();
+    return appOn && !appSleep && t > 0 && (Date.now() - t) >= ASLEEP_MS;
+  }
+
+  function sleepLine() {
+    var s = Math.round((Date.now() - seenAt()) / 1000);
+    return 'مفيش صورة جديدة من ' + s + ' ثانية، فالكاميرا شكلها نايمة. هستنى، وأول ما توصل صورة هتظهر لوحدها.';
   }
 
   function onFrame(payload) {
@@ -220,8 +233,10 @@
   }
 
   function onAppState(v) {
+    var wasOn = appOn;
     appSleep = (v === 'sleep');
     appOn = (v === 'on' || appSleep);
+    if (appOn && !wasOn) appOnAt = Date.now();
     if (appSleep) {
       if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
       torchOld = false;
@@ -289,7 +304,7 @@
                 onAppState(v);
                 if (v === 'off') status('الجوال مقفول دلوقتي. اطلب من أحمد يفتح تطبيق عين البيت ويضغط شغّل.');
                 else if (v === 'sleep') status('الكاميرا نايمة من غير مشاهدة. بنصحّيها دلوقتي، هستنى الصورة…');
-                else if (v === 'on') status('متصل. ' + age());
+                else if (v === 'on') status(asleepNow() ? sleepLine() : 'متصل. ' + age());
               }
             }
           }
@@ -314,7 +329,10 @@
       elAsk.classList.add('hidden');
       elLive.classList.remove('hidden');
       status('متصل. ' + age());
-      tick = setInterval(function () { if (lastFrame) status(age()); }, 1000);
+      tick = setInterval(function () {
+        if (asleepNow()) { status(sleepLine()); return; }
+        if (lastFrame) status(age());
+      }, 1000);
       if (auto) setTimeout(function () { if (!lastFrame) clearPass(); }, 30000);
     }).catch(function () {
       elStart.disabled = false;
@@ -334,7 +352,7 @@
     if (actx) { try { actx.close(); } catch (e) {} actx = null; }
     elSnd.textContent = 'شغّل الصوت';
     elSndCap.textContent = 'الصوت مقفول. اضغط عشان تسمع اللي في الغرفة.';
-    torchOn = false; torchKnown = false; appOn = false; torchOld = false; appSleep = false;
+    torchOn = false; torchKnown = false; appOn = false; torchOld = false; appSleep = false; appOnAt = 0;
     if (torchTimer) { clearTimeout(torchTimer); torchTimer = null; }
     elTorch.disabled = true;
     elTorch.textContent = 'نوّر الغرفة';
